@@ -2,7 +2,6 @@ import Phaser from 'phaser';
 import { BootScene } from './game/scenes/BootScene';
 import { TitleScene } from './game/scenes/TitleScene';
 import { VillageScene } from './game/scenes/VillageScene';
-import { ForestScene } from './game/scenes/ForestScene';
 
 const config: Phaser.Types.Core.GameConfig = {
     type: Phaser.AUTO,
@@ -19,7 +18,7 @@ const config: Phaser.Types.Core.GameConfig = {
             debug: false
         }
     },
-    scene: [BootScene, TitleScene, VillageScene, ForestScene],
+    scene: [BootScene, TitleScene, VillageScene],
     backgroundColor: '#87CEEB',
 };
 

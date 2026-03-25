@@ -1,8 +1,9 @@
 export class GameState {
-    public appleCount: number = 0;
     public completedQuests: string[] = [];
     public jpLevel: number = 1;
     public mathLevel: number = 1;
+    public playerName: string = '';
+    public playerAge: string = '';
 
     public activeQuest: string | null = null;
     
@@ -19,10 +20,11 @@ export class GameState {
 
     public save(): void {
         const data = {
-            appleCount: this.appleCount,
             completedQuests: this.completedQuests,
             jpLevel: this.jpLevel,
             mathLevel: this.mathLevel,
+            playerName: this.playerName,
+            playerAge: this.playerAge,
             currentScene: this.currentScene,
             playerX: this.playerX,
             playerY: this.playerY
@@ -35,10 +37,11 @@ export class GameState {
         if (saved) {
             try {
                 const data = JSON.parse(saved);
-                this.appleCount = data.appleCount || 0;
                 this.completedQuests = data.completedQuests || [];
                 this.jpLevel = data.jpLevel || 1;
                 this.mathLevel = data.mathLevel || 1;
+                this.playerName = data.playerName || '';
+                this.playerAge = data.playerAge || '';
                 this.currentScene = data.currentScene || 'VillageScene';
                 this.playerX = data.playerX || 187.5;
                 this.playerY = data.playerY || 333.5;
@@ -49,9 +52,10 @@ export class GameState {
     }
 
     public reset(): void {
-        this.appleCount = 0;
         this.completedQuests = [];
         this.activeQuest = null;
+        this.playerName = '';
+        this.playerAge = '';
         this.currentScene = 'VillageScene';
         this.playerX = 187.5;
         this.playerY = 333.5;

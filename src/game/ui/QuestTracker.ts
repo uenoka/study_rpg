@@ -29,10 +29,6 @@ export class QuestTracker extends Phaser.GameObjects.Container {
         }
         
         const q = Quests[state.activeQuest];
-        if (state.activeQuest === 'quest1') {
-            this.textObj.setText(`もくひょう: ${q.title} (${state.appleCount}/${q.requiredApples}こ)`);
-        } else {
-            this.textObj.setText(`もくひょう: ${q.title}`);
-        }
+        this.textObj.setText(`もくひょう: ${q.title}`);
     }
 }

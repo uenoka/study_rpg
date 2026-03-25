@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
-import { Quests } from '../data/QuestData';
 import { Dialogues } from '../data/DialogueData';
 import { DialogueBox } from '../ui/DialogueBox';
 import { QuestTracker } from '../ui/QuestTracker';
@@ -11,7 +10,10 @@ export class VillageScene extends Phaser.Scene {
     private dialogueBox!: DialogueBox;
     private questTracker!: QuestTracker;
     private player!: Player;
-    private apples: Phaser.GameObjects.Arc[] = [];
+    
+    private chiefGroup?: Phaser.GameObjects.Group;
+    private movingBoxesPlaced: number = 0;
+    private boxes: Phaser.GameObjects.Container[] = [];
 
     constructor() {
         super({ key: 'VillageScene' });
@@ -31,55 +33,64 @@ export class VillageScene extends Phaser.Scene {
             this.player.walkTo(pointer.x, pointer.y);
         });
 
-        // Path to forest zone
-        this.add.rectangle(width - 20, height / 2, 40, 100, 0xd2b48c);
-        const toForestZone = this.add.zone(width - 20, height / 2, 40, 100);
-        this.physics.add.existing(toForestZone, true);
-
         // Tracker
         this.questTracker = new QuestTracker(this, width / 2, 10, width - 20);
         this.questTracker.updateDisplay(this.gameState);
 
         // Player configuration
         const spawnX = this.gameState.playerX !== 0 ? this.gameState.playerX : width / 2;
-        const spawnY = this.gameState.playerY !== 0 ? this.gameState.playerY : height / 2;
+        const spawnY = this.gameState.playerY !== 0 ? this.gameState.playerY : height / 2 + 100;
         this.player = new Player(this, spawnX, spawnY);
 
-        // Transition physics overlap
-        this.physics.add.overlap(this.player, toForestZone, () => {
-            this.gameState.playerX = 40; // Enter from left side in Forest
-            this.gameState.playerY = this.player.y;
-            this.gameState.save();
-            this.scene.start('ForestScene');
-        });
-
-        this.setupEntities();
-        this.spawnApples();
+        this.setupRooms();
+        this.setupChief();
+        this.spawnIntroBoxes();
 
         this.dialogueBox = new DialogueBox(this, width / 2, height - 20, width - 20, 140);
         this.questTracker.updateDisplay(this.gameState);
+
+        if (!this.gameState.playerName) {
+            this.time.delayedCall(500, () => {
+                this.interactChiefIntro();
+            });
+        }
     }
 
-    private setupEntities() {
+    private setupRooms() {
+        const { width } = this.scale;
+        // Draw House Base
+        this.add.rectangle(width / 2, 120, width - 40, 100, 0xffe4c4).setStrokeStyle(4, 0x8b4513);
+        this.add.text(width / 2, 80, 'きみのいえ', { fontSize: '20px', color: '#000' }).setOrigin(0.5);
+
+        // Rooms (Drop Zones)
+        const roomConfigs = [
+            { id: '1', x: 80, y: 140 },
+            { id: '2', x: width / 2, y: 140 },
+            { id: '3', x: width - 80, y: 140 },
+        ];
+
+        roomConfigs.forEach(rc => {
+            const door = this.add.rectangle(rc.x, rc.y, 50, 60, 0x8b4513);
+            this.add.text(rc.x, rc.y, rc.id, { fontSize: '24px', color: '#fff' }).setOrigin(0.5);
+            door.setData('answer', rc.id);
+            // Setting a larger hit area for easier dropping on mobile
+            door.setInteractive({ dropZone: true, useHandCursor: true });
+            door.input!.hitArea.setTo(-20, -20, 90, 100);
+        });
+    }
+
+    private setupChief() {
         const { width, height } = this.scale;
 
-        // NPC 1 (Apple Quest)
-        const npc1 = this.add.circle(80, height / 2 - 50, 30, 0xff66bb).setInteractive().setStrokeStyle(2, 0xffffff);
-        this.add.text(80, height / 2 - 95, 'むらびと\nA', { fontSize: '14px', color: '#000', align: 'center' }).setOrigin(0.5);
-        npc1.on('pointerdown', () => this.approachAndInteract(npc1, 80, () => this.interactNPC1()));
-        npc1.setDepth(npc1.y);
-
-        // NPC 2 (Sign Quest)
-        const npc2 = this.add.circle(width - 80, height / 2 - 150, 30, 0x66bbff).setInteractive().setStrokeStyle(2, 0xffffff);
-        this.add.text(width - 80, height / 2 - 195, 'むらびと\nB', { fontSize: '14px', color: '#000', align: 'center' }).setOrigin(0.5);
-        npc2.on('pointerdown', () => this.approachAndInteract(npc2, 80, () => this.interactNPC2()));
-        npc2.setDepth(npc2.y);
-
-        // Sign
-        const sign = this.add.rectangle(width - 80, height / 2 + 150, 40, 30, 0xff0000).setInteractive().setStrokeStyle(2, 0xffffff);
-        this.add.text(width - 80, height / 2 + 150, '看', { fontSize: '16px', color: '#fff' }).setOrigin(0.5);
-        sign.on('pointerdown', () => this.approachAndInteract(sign, 70, () => this.interactSign()));
-        sign.setDepth(sign.y);
+        // Chief NPC
+        if (!this.gameState.hasCompletedQuest('intro_quest')) {
+            const chiefSprite = this.add.circle(width / 2 + 60, height / 2 + 50, 30, 0xffff00).setInteractive().setStrokeStyle(2, 0xffffff);
+            const chiefLabel = this.add.text(width / 2 + 60, height / 2 + 5, '村長', { fontSize: '14px', color: '#000', align: 'center' }).setOrigin(0.5);
+            chiefSprite.on('pointerdown', () => this.approachAndInteract(chiefSprite, 80, () => this.interactChief()));
+            chiefSprite.setDepth(chiefSprite.y);
+            chiefLabel.setDepth(chiefSprite.y + 1);
+            this.chiefGroup = this.add.group([chiefSprite, chiefLabel]);
+        }
     }
 
     private approachAndInteract(target: Phaser.GameObjects.GameObject, threshold: number, action: () => void) {
@@ -103,118 +114,120 @@ export class VillageScene extends Phaser.Scene {
         }
     }
 
-    private spawnApples() {
-        this.apples.forEach(a => a.destroy());
-        this.apples = [];
+    private spawnIntroBoxes() {
+        this.boxes.forEach(b => b.destroy());
+        this.boxes = [];
 
-        // No apples spawn in village if completed or already held enough, or if quest isn't started
-        if (this.gameState.hasCompletedQuest('quest1') || this.gameState.appleCount >= 5) {
-            return;
-        }
+        if (this.gameState.activeQuest !== 'intro_quest') return;
+        if (this.movingBoxesPlaced >= 3) return;
 
-        const remaining = Quests['quest1'].requiredApples - this.gameState.appleCount;
-        
-        // Spawn up to 2 apples in village, remainder are found in the Forest
-        const villageApplesCount = Math.min(2, remaining);
-        const positions = [
-            { x: 120, y: 550 },
-            { x: 250, y: 530 }
+        const { width } = this.scale;
+        const problems = [
+            { q: '1', a: '1', x: 80, y: 400 },
+            { q: '2', a: '2', x: width / 2, y: 400 },
+            { q: '3', a: '3', x: width - 80, y: 400 },
         ];
 
-        for (let i = 0; i < villageApplesCount; i++) {
-            const pos = positions[i];
-            const apple = this.add.circle(pos.x, pos.y, 20, 0xff0000).setInteractive().setStrokeStyle(2, 0x000000);
-            const leaf = this.add.circle(pos.x + 10, pos.y - 15, 8, 0x00ff00);
+        // Create Draggable Boxes
+        problems.forEach(p => {
+            const boxBg = this.add.rectangle(0, 0, 60, 60, 0xd2b48c).setStrokeStyle(2, 0x000000);
+            const boxText = this.add.text(0, 0, p.q, { fontSize: '24px', color: '#000', align: 'center' }).setOrigin(0.5);
+            const container = this.add.container(p.x, p.y, [boxBg, boxText]);
+            container.setSize(60, 60);
+            container.setInteractive({ draggable: true });
+            container.setData('answer', p.a);
+            container.setDepth(1000);
             
-            apple.setDepth(pos.y);
-            leaf.setDepth(pos.y);
+            this.input.setDraggable(container);
+            this.boxes.push(container);
 
-            apple.on('pointerdown', () => this.approachAndInteract(apple, 60, () => {
-                if (this.gameState.activeQuest === 'quest1') {
-                    apple.destroy();
-                    leaf.destroy();
-                    this.gameState.appleCount++;
-                    this.gameState.save();
-                    this.questTracker.updateDisplay(this.gameState);
+            container.on('drag', (_p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+                container.x = dragX;
+                container.y = dragY;
+            });
+
+            container.on('drop', (_p: Phaser.Input.Pointer, dropZone: Phaser.GameObjects.Rectangle) => {
+                if (container.getData('answer') === dropZone.getData('answer')) {
+                    container.x = dropZone.x;
+                    container.y = dropZone.y;
+                    container.disableInteractive();
+                    this.movingBoxesPlaced++;
                     
-                    const fx = this.add.text(pos.x, pos.y - 20, '+1', { fontSize: '24px', color: '#ffff00', stroke: '#000', strokeThickness: 4 }).setOrigin(0.5).setDepth(9999);
+                    const fx = this.add.text(dropZone.x, dropZone.y + 30, 'せいかい！', { fontSize: '20px', color: '#ff0000', stroke: '#fff', strokeThickness: 4 }).setOrigin(0.5).setDepth(2000);
                     this.tweens.add({
                         targets: fx,
-                        y: pos.y - 60,
+                        y: dropZone.y - 10,
                         alpha: 0,
-                        duration: 800,
+                        duration: 1000,
                         onComplete: () => fx.destroy()
                     });
+
+                    if (this.movingBoxesPlaced >= 3) {
+                        this.time.delayedCall(1000, () => {
+                            this.interactChief();
+                        });
+                    }
                 } else {
-                    this.dialogueBox.showDialogue(['まだ りんご を あつめる', 'ひつようは ないみたい。']);
+                    container.x = container.input!.dragStartX;
+                    container.y = container.input!.dragStartY;
                 }
-            }));
-            this.apples.push(apple);
-        }
+            });
+
+            container.on('dragend', (_p: Phaser.Input.Pointer, _dX: number, _dY: number, dropped: boolean) => {
+                if (!dropped) {
+                    container.x = container.input!.dragStartX;
+                    container.y = container.input!.dragStartY;
+                }
+            });
+        });
     }
 
-    private interactNPC1() {
-        let lines: string[] = [];
-        let isCompleting = false;
+    private interactChiefIntro() {
+        const lines = Dialogues['chief']['welcome'].lines;
+        this.dialogueBox.showDialogue(lines, () => {
+            const name = window.prompt('きみの なまえ を おしえてね', 'ヒカリ') || 'ヒカリ';
+            this.gameState.playerName = name;
+            this.gameState.save();
+            
+            const askAgeLines = Dialogues['chief']['ask_age'].lines.map(l => l.replace(/\{name\}/g, name));
+            this.dialogueBox.showDialogue(askAgeLines, () => {
+                const age = window.prompt('きみの 年齢（または学年） を おしえてね', '7') || '7';
+                this.gameState.playerAge = age;
+                this.gameState.save();
 
-        if (this.gameState.hasCompletedQuest('quest1')) {
-            lines = Dialogues['npc1']['quest1_done'].lines;
-        } else if (this.gameState.activeQuest === 'quest1') {
-            if (this.gameState.appleCount >= Quests['quest1'].requiredApples) {
-                lines = Dialogues['npc1']['quest1_complete'].lines;
-                isCompleting = true;
+                const giveQuestLines = Dialogues['chief']['give_quest'].lines.map(l => l.replace(/\{age\}/g, age));
+                this.dialogueBox.showDialogue(giveQuestLines, () => {
+                    this.gameState.activeQuest = 'intro_quest';
+                    this.gameState.save();
+                    this.questTracker.updateDisplay(this.gameState);
+                    this.spawnIntroBoxes();
+                });
+            });
+        });
+    }
+
+    private interactChief() {
+        if (this.gameState.hasCompletedQuest('intro_quest')) {
+            this.dialogueBox.showDialogue(Dialogues['chief']['complete'].lines);
+        } else if (this.gameState.activeQuest === 'intro_quest') {
+            if (this.movingBoxesPlaced >= 3) {
+                this.dialogueBox.showDialogue(Dialogues['chief']['complete'].lines, () => {
+                    this.gameState.completeQuest('intro_quest');
+                    this.showReward('にもつはこび 完了！');
+                    this.gameState.activeQuest = 'find_friend';
+                    this.gameState.save();
+                    this.questTracker.updateDisplay(this.gameState);
+                    if (this.chiefGroup) {
+                        this.chiefGroup.destroy(true);
+                        this.chiefGroup = undefined;
+                    }
+                });
             } else {
-                lines = Dialogues['npc1']['quest1_progress'].lines;
+                this.dialogueBox.showDialogue(Dialogues['chief']['progress'].lines);
             }
         } else {
-            lines = Dialogues['npc1']['quest1_start'].lines;
-            this.gameState.activeQuest = 'quest1';
-            this.gameState.appleCount = 0;
-            this.gameState.save();
-            this.spawnApples();
+            this.dialogueBox.showDialogue(['こんにちは！']);
         }
-
-        this.dialogueBox.showDialogue(lines, () => {
-            if (isCompleting) {
-                this.gameState.completeQuest('quest1');
-                this.gameState.appleCount = 0; 
-                this.showReward('よくできました！\nりんごを 5こ わたした！');
-            }
-            this.questTracker.updateDisplay(this.gameState);
-        });
-    }
-
-    private interactNPC2() {
-        let lines: string[] = [];
-        if (this.gameState.hasCompletedQuest('quest2')) {
-            lines = Dialogues['npc2']['quest2_done'].lines;
-        } else if (this.gameState.activeQuest === 'quest2') {
-            lines = Dialogues['npc2']['quest2_start'].lines;
-        } else {
-            lines = Dialogues['npc2']['quest2_start'].lines;
-            this.gameState.activeQuest = 'quest2';
-            this.gameState.save();
-        }
-
-        this.dialogueBox.showDialogue(lines, () => {
-            this.questTracker.updateDisplay(this.gameState);
-        });
-    }
-
-    private interactSign() {
-        const lines = Dialogues['sign_red']['read'].lines;
-        let isCompleting = false;
-        if (this.gameState.activeQuest === 'quest2') {
-            isCompleting = true;
-        }
-
-        this.dialogueBox.showDialogue(lines, () => {
-            if (isCompleting) {
-                this.gameState.completeQuest('quest2');
-                this.showReward('かんばん が よめた！');
-                this.questTracker.updateDisplay(this.gameState);
-            }
-        });
     }
 
     private showReward(text: string) {
